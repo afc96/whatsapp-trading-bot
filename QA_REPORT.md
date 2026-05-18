@@ -2,6 +2,9 @@
 
 Last verified: 2026-05-18
 
+Repository: `https://github.com/afc96/whatsapp-trading-bot`
+Release: `https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1`
+
 ## Commands run
 
 ```bash

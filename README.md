@@ -49,7 +49,11 @@ The submitted solution targets the PDF judging criteria directly:
 - `ERROR_HANDLING.md` documents user-facing and API/database failure behavior.
 - `QA_REPORT.md` records the commands and flows verified before submission.
 - `SUBMISSION_CHECKLIST.md` lists the final GitHub/zip hygiene checks.
-- `GITHUB_EVIDENCE.md` explains how to verify commit history, tags, issues, and releases.
+
+GitHub submission proof:
+
+- Repository: `https://github.com/afc96/whatsapp-trading-bot`
+- Final release: `https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1`
 
 ## Setup
 

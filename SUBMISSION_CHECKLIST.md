@@ -7,7 +7,6 @@
 - `APPROACH.md`
 - `ERROR_HANDLING.md`
 - `QA_REPORT.md`
-- `GITHUB_EVIDENCE.md`
 - Database scripts in `database/`
 - Demo script and slide outline
 - Tests
@@ -55,7 +54,6 @@ Use HTTP `POST`.
 - Use a clear repository description: `WhatsApp NLP trading chatbot for ZMX/C-Trade challenge`.
 - Add screenshots or a demo video link only if they are intentionally curated.
 - Tag the final version, for example `submission-v1`.
-- Update `GITHUB_EVIDENCE.md` with the final repository and release links.
 
 ## Proving GitHub usage
 
