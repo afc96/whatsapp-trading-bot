@@ -2,15 +2,13 @@
 
 Submitter: Anesuishe F, Chinhoyi
 
-This file explains how reviewers can verify GitHub usage for the submission. It should be updated after the repository is pushed.
+This file explains how reviewers can verify GitHub usage for the submission.
 
 ## Repository evidence
 
-Add these links before final submission:
-
-- Repository URL: `TODO`
-- Final submission tag/release: `TODO`
-- Demo video or screenshots, if requested: `TODO`
+- Repository URL: `https://github.com/afc96/whatsapp-trading-bot`
+- Final submission tag: `https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1`
+- Demo video or screenshots, if requested: not included in this repository.
 
 ## What reviewers should see
 
@@ -60,4 +58,4 @@ git tag -a submission-v1 -m "Final Innovation Hub submission"
 git push origin submission-v1
 ```
 
-After pushing, update the `TODO` links at the top of this file.
+After pushing, verify the repository URL and `submission-v1` tag are accessible to the judging panel.
