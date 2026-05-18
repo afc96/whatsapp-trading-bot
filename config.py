@@ -19,7 +19,7 @@ def _bool(name: str, default: bool = False) -> bool:
 class Settings:
     app_name: str = os.getenv("APP_NAME", "ZMX C-Trade WhatsApp NLP Bot")
     environment: str = os.getenv("APP_ENV", "development")
-    port: int = int(os.getenv("PORT", "5000"))
+    port: int = int(os.getenv("PORT", "5050"))
     flask_debug: bool = _bool("FLASK_DEBUG", False)
 
     db_driver: str = os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server")

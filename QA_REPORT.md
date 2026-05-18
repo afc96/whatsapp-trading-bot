@@ -23,6 +23,8 @@ sh -n scripts/init_local_db.sh
 
 - Unit/API tests: passed.
 - Python compilation: passed.
+- Final cleanup scan: passed; no stale builds, caches, editor artifacts, virtual environments, or oversized files in the repo.
+- Security gate: passed; no high-confidence secret patterns found.
 - MSSQL schema and seed reset: passed.
 - DB-backed smoke test: passed.
 - Live Flask `/health`: passed.
@@ -55,3 +57,10 @@ sh -n scripts/init_local_db.sh
 
 - Live Twilio WhatsApp Sandbox delivery.
 - Live voice-note transcription, because it requires real Twilio media URLs and an OpenAI API key.
+
+## Final submission gate on 2026-05-18
+
+- Re-ran `pytest -q` in a temporary virtual environment outside the repository: `9 passed`.
+- Re-ran Python compilation checks: passed.
+- Re-ran the local DB-backed smoke test against the Docker SQL Server container: passed.
+- Re-ran cleanup and security scans before packaging: passed.

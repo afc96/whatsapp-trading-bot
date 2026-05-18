@@ -41,7 +41,7 @@ The submitted solution targets the PDF judging criteria directly:
 - `services/speech_service.py` — Twilio media download and Whisper transcription
 - `services/response_service.py` — investor-friendly WhatsApp formatting
 - `database/` — MSSQL schema, seed data, optional stored procedures
-- `tests/` — NLP parser tests
+- `tests/` — NLP, response formatting, and API error-handling tests
 
 ## Reviewer proof pack
 
@@ -182,10 +182,10 @@ This is only used when the local parser cannot classify the message.
 
 ## Tests
 
-Run NLP tests:
+Run the automated tests:
 
 ```bash
-pytest
+pytest -q
 ```
 
 ## Demo user

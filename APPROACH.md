@@ -84,6 +84,7 @@ The Python service uses parameterized SQL queries and transactions. Buy/sell ope
 ## Known limitations
 
 - The in-memory session store is suitable for a prototype/demo. Production should use Redis or a database table.
+- Local `/api/*` routes are provided for judge/demo testing. A production deployment should protect, restrict, or remove these helper endpoints.
 - Voice transcription requires an OpenAI API key.
 - The demo executes orders immediately. A production system would submit to the real ZMX/C-Trade trading engine and await execution status.
 - The seeded schema is a challenge/demo schema. If a provided MSSQL schema differs, only `services/trading_service.py` should need adaptation.
