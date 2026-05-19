@@ -48,7 +48,6 @@ The submitted solution targets the PDF judging criteria directly:
 - `APPROACH.md` explains the architecture, NLP strategy, trade safety, and limitations.
 - `ERROR_HANDLING.md` documents user-facing and API/database failure behavior.
 - `QA_REPORT.md` records the commands and flows verified before submission.
-- `SUBMISSION_CHECKLIST.md` lists the final GitHub/zip hygiene checks.
 
 GitHub submission proof:
 
