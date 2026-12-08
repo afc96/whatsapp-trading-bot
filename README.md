@@ -1,10 +1,10 @@
 # ZMX / C-Trade WhatsApp NLP Trading Bot
 
-A competition-ready implementation for the Innovation Hub Challenge No. 2: a WhatsApp NLP chatbot module for conversational stock trading.
+A WhatsApp chatbot for simulated stock trades, portfolio queries, and price lookups, built for Innovation Hub Challenge No. 2. It uses Flask, Twilio, and SQL Server.
 
 **Submitted by:** Anesuishe F, Chinhoyi
 
-The bot supports text and voice WhatsApp prompts, extracts intent/entities, performs MSSQL reads/writes, and returns friendly WhatsApp responses.
+Try the loopback demo to exercise the bot locally, or configure Twilio to test the signed WhatsApp webhook. Trades update the simulated SQL ledger.
 
 ## Challenge alignment
 
@@ -40,19 +40,17 @@ The submitted solution targets the PDF judging criteria directly:
 - `services/trading_service.py` — MSSQL-backed trading/account operations
 - `services/speech_service.py` — Twilio media download and Whisper transcription
 - `services/response_service.py` — investor-friendly WhatsApp formatting
-- `database/` — MSSQL schema, seed data, optional stored procedures
-- `tests/` — NLP, response formatting, and API error-handling tests
+- `database/` — SQL Server schema, demo seed data, and upgrade migrations
+- `tests/` — NLP, Flask, media policy, and SQL Server concurrency tests
 
 ## Reviewer proof pack
 
-- `APPROACH.md` explains the architecture, NLP strategy, trade safety, and limitations.
-- `ERROR_HANDLING.md` documents user-facing and API/database failure behavior.
-- `QA_REPORT.md` records the commands and flows verified before submission.
+- [Architecture and trade safety](APPROACH.md)
+- [Demo walkthrough](DEMO_SCRIPT.md)
+- [Error handling and retries](ERROR_HANDLING.md)
+- [QA results and verification limits](QA_REPORT.md)
 
-GitHub submission proof:
-
-- Repository: `https://github.com/afc96/whatsapp-trading-bot`
-- Final release: `https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1`
+The original challenge build is available as [submission-v1](https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1).
 
 ## Setup
 
@@ -72,7 +70,7 @@ cp .env.example .env
 
 Edit `.env` with your MSSQL, Twilio, and optional OpenAI credentials.
 
-3. Create and seed the MSSQL database.
+3. Create and seed a fresh demo database. The schema script drops and recreates tables in `Chatbot`. For an existing database, follow the upgrade steps below.
 
 If you are using a local Docker SQL Server, first open Docker Desktop, then run:
 
@@ -81,7 +79,7 @@ If you are using a local Docker SQL Server, first open Docker Desktop, then run:
 ./scripts/init_local_db.sh
 ```
 
-If you are using the provided challenge MSSQL database, update `.env` with the provided credentials and run these scripts against that server in order:
+For a fresh disposable challenge instance, configure its connection in `.env` and run these scripts in order:
 
 ```text
 database/schema.sql
@@ -89,10 +87,10 @@ database/seed_data.sql
 database/stored_procedures.sql
 ```
 
-4. Start the Flask app.
+4. Start the local demo on loopback.
 
 ```bash
-python app.py
+APP_ENV=development ENABLE_DEMO_API=true python app.py
 ```
 
 5. Confirm health.
@@ -101,12 +99,24 @@ python app.py
 curl http://localhost:5050/health
 ```
 
-## Twilio WhatsApp setup
+### Upgrade an existing database
 
-Expose the local app:
+Stop older app workers so all webhook requests use the same transaction rules. With `SQLCMDSERVER`, `SQLCMDUSER`, `SQLCMDDBNAME`, and `SQLCMDPASSWORD` set for the existing database, run:
 
 ```bash
-ngrok http 5050
+sqlcmd -b -S "${SQLCMDSERVER:?}" -U "${SQLCMDUSER:?}" -d "${SQLCMDDBNAME:?}" \
+  -i database/migrations/001_bot_sessions.sql
+```
+
+Start the updated workers after the migration succeeds. Existing receipts and ledger records are preserved. Users with a confirmation pending in an old worker need to restart that trade.
+
+## Twilio WhatsApp setup
+
+Choose a public HTTPS tunnel URL and configure it in `TWILIO_WEBHOOK_URL`, including the exact `/webhook` path. Set `TWILIO_AUTH_TOKEN` in the local environment or untracked `.env`. Start the dedicated webhook listener and run ngrok in a separate terminal.
+
+```bash
+APP_ENV=tunnel ENABLE_DEMO_API=false FLASK_DEBUG=false TWILIO_VALIDATE_REQUESTS=true PORT=5051 python app.py
+ngrok http 5051
 ```
 
 In the Twilio Console WhatsApp Sandbox, set the incoming message webhook to:
@@ -115,7 +125,7 @@ In the Twilio Console WhatsApp Sandbox, set the incoming message webhook to:
 https://YOUR-NGROK-DOMAIN.ngrok-free.app/webhook
 ```
 
-Use HTTP `POST`.
+Use HTTP `POST` and the same URL in both places. The app verifies the signature against that configured external URL even though the tunnel forwards to HTTP on loopback. Point the tunnel only at port 5051. Keep port 5050 for local API testing with disposable data. A production WSGI deployment should use `APP_ENV=production`, the same signature settings, and external routing for the signed webhook.
 
 ## Local API testing
 
@@ -161,12 +171,13 @@ Try these messages:
 
 ## Voice support
 
-Voice transcription uses OpenAI Whisper. Set:
+Voice transcription uses OpenAI Whisper. Set these values in the webhook environment:
 
+- `TWILIO_ACCOUNT_SID`
 - `OPENAI_API_KEY`
 - `ENABLE_VOICE=true`
 
-The webhook downloads the Twilio media URL, transcribes it, and sends the resulting text through the same NLP pipeline.
+The webhook downloads media for the signed message and configured Twilio account. It allows one HTTPS redirect to Twilio's secured media CDN and sends Twilio credentials only to the API origin. The download is capped at 16 MiB. [Twilio media authentication](https://help.twilio.com/articles/223183748-How-to-protect-media-access-with-HTTP-basic-authentication-for-Programmable-Messaging)
 
 ## LLM fallback
 
@@ -184,7 +195,13 @@ This is only used when the local parser cannot classify the message.
 Run the automated tests:
 
 ```bash
-pytest -q
+python -m pytest -q -m "not sql_server"
+```
+
+Run the SQL Server concurrency, rollback, and migration tests with ODBC Driver 18 and a disposable SQL Server instance. Supply the instance's password through `MSSQL_SA_PASSWORD` in the environment. The fixture creates and drops its own uniquely named database.
+
+```bash
+MSSQL_TEST_SERVER=127.0.0.1,11433 python -m pytest -q -m sql_server
 ```
 
 ## Demo user

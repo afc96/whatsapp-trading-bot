@@ -23,7 +23,9 @@ class Database:
             )
         conn = None
         try:
-            conn = pyodbc.connect(self.settings.odbc_connection_string())
+            conn = pyodbc.connect(
+                self.settings.odbc_connection_string(), autocommit=False
+            )
             yield conn
         except Exception as exc:
             if conn is not None:
@@ -31,7 +33,9 @@ class Database:
                     conn.rollback()
                 except Exception:
                     pass
-            raise DatabaseError(str(exc)) from exc
+            if isinstance(exc, pyodbc.Error):
+                raise DatabaseError("SQL Server operation failed.") from exc
+            raise
         finally:
             if conn is not None:
                 conn.close()

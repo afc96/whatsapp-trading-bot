@@ -5,9 +5,10 @@ This project is designed so demo failures are diagnosable and user-facing replie
 ## WhatsApp webhook
 
 - Invalid Twilio signatures return HTTP `403`.
-- Voice-note transcription failures return a normal TwiML reply asking the user to type the command or retry the voice note.
-- Trading/database exceptions are logged server-side and converted to a plain WhatsApp recovery message.
-- Twilio retries are deduplicated by `MessageSid` in `ProcessedMessages`.
+- Missing or invalid WhatsApp sender and message IDs return HTTP `400` after signature verification.
+- Voice-note transcription failures record a TwiML reply asking the user to type the command or send a new voice note.
+- Database failures return HTTP `503`. SQL rolls back an incomplete trade and its pending-session change before the next delivery can execute it.
+- Each completed `MessageSid` returns its stored reply to the original sender. The receipt and ledger changes commit together.
 
 ## Local API
 
@@ -18,16 +19,15 @@ This project is designed so demo failures are diagnosable and user-facing replie
 ## Trading safety
 
 - Buy and sell actions preview the order before execution.
-- A trade is placed only after `YES`.
+- With confirmation enabled, `YES` consumes one unexpired pending order.
 - `NO`, `cancel`, or `stop` clears the pending order.
 - Buy orders validate cash balance.
 - Sell orders validate holdings.
-- Balance, holdings, and order insertion are committed in one transaction.
+- Trade execution locks the account before checking cash or holdings, then commits the balance, holdings, and order together.
 
 ## Demo recovery checklist
 
 1. Check `curl http://localhost:5050/health`.
 2. Check SQL Server is listening on `127.0.0.1:1433`.
-3. Run `./scripts/init_local_db.sh` if seed data is missing.
-4. Use `/api/message` as a backup if Twilio or ngrok is unavailable.
-5. Disable `TWILIO_VALIDATE_REQUESTS` for local simulated webhook tests.
+3. Use the schema initializer only for a fresh or disposable database. Apply the additive migration to an existing database.
+4. Use the opt-in loopback demo's `/api/message` if Twilio or ngrok is unavailable.

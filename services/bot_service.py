@@ -1,4 +1,3 @@
-import logging
 import re
 from typing import Dict, Optional
 
@@ -15,54 +14,96 @@ from services.nlp_service import (
     UNKNOWN,
     VIEW_PORTFOLIO,
     ParsedCommand,
+    normalize_text,
 )
 
-logger = logging.getLogger(__name__)
+from services.session_service import SqlSession
+from services.trading_service import TradingService
+
+
+class ReceiptOwnerMismatch(Exception):
+    pass
 
 
 class BotService:
-    def __init__(self, settings, nlp, trading, responses, sessions):
+    def __init__(self, settings, nlp, trading, responses):
         self.settings = settings
         self.nlp = nlp
         self.trading = trading
         self.responses = responses
-        self.sessions = sessions
+
+    @staticmethod
+    def _receipt(cursor, phone, message_sid, *, lock=False):
+        # A serializable update lock also claims the key when there is no row yet.
+        hint = "WITH (UPDLOCK, HOLDLOCK)" if lock else ""
+        row = cursor.execute(
+            f"SELECT phone_number, response_text FROM dbo.ProcessedMessages {hint} WHERE message_sid = ?",
+            message_sid,
+        ).fetchone()
+        if row is None:
+            return None
+        if row[0] != phone:
+            raise ReceiptOwnerMismatch()
+        return row[1]
+
+    def get_processed_response(self, phone, message_sid):
+        with self.trading.db.connection() as conn:
+            return self._receipt(conn.cursor(), phone, message_sid)
 
     def handle_text(
-        self,
-        phone: str,
-        text: str,
-        message_sid: Optional[str] = None,
-        source: str = "text",
+        self, phone: str, text: str, message_sid: Optional[str] = None,
+        source: str = "text", *, fallback_reply: Optional[str] = None,
     ) -> str:
-        already_processed = self.trading.get_processed_response(message_sid)
-        if already_processed:
-            return already_processed
+        # Providers can be slow. Resolve input before taking database locks.
+        parsed = self.nlp.parse(text) if fallback_reply is None else None
+        with self.trading.db.connection() as conn:
+            cursor = conn.cursor()
+            if message_sid is not None:
+                receipt = self._receipt(cursor, phone, message_sid, lock=True)
+                if receipt is not None:
+                    return receipt
 
-        try:
-            parsed = self.nlp.parse(text)
-            logger.info("Parsed message from %s: %s", phone, parsed.to_dict())
-            response = self._route(phone, text, parsed)
-            if source == "voice":
-                response = f'I heard: "{text}"\n\n{response}'
+            if parsed is None:
+                response = fallback_reply
+            else:
+                trading = TradingService(self.trading.db, self.settings, cursor=cursor)
+                session = SqlSession(cursor, phone, self.settings.session_ttl_seconds)
+                conversation = Conversation(self.settings, self.nlp, trading, self.responses, session)
+                response = conversation.route(phone, text, parsed)
+                if source == "voice":
+                    response = f'I heard: "{text}"\n\n{response}'
+
+            if message_sid is not None:
+                cursor.execute(
+                    """
+                    INSERT INTO dbo.ProcessedMessages (message_sid, phone_number, response_text)
+                    VALUES (?, ?, ?)
+                    """,
+                    message_sid, phone, response,
+                )
+            conn.commit()
+
+        if parsed is not None:
             self.trading.audit(phone, text, parsed.to_dict(), response)
-            self.trading.save_processed_response(message_sid, phone, response)
-            return response
-        except Exception as exc:
-            logger.exception("Failed to handle message")
-            return (
-                "Something went wrong while processing your request. "
-                "Please try again, or type HELP to see available commands."
-            )
+        return response
 
-    def _route(self, phone: str, text: str, parsed: ParsedCommand) -> str:
-        pending = self.sessions.get_pending(phone)
+
+class Conversation:
+    def __init__(self, settings, nlp, trading, responses, session):
+        self.settings = settings
+        self.nlp = nlp
+        self.trading = trading
+        self.responses = responses
+        self.session = session
+
+    def route(self, phone: str, text: str, parsed: ParsedCommand) -> str:
+        pending = self.session.load()
 
         if parsed.intent == HELP:
             return self.responses.help()
 
         if parsed.intent == CANCEL:
-            self.sessions.clear(phone)
+            self.session.clear()
             return "Cancelled. No order has been placed."
 
         if parsed.intent == CONFIRM:
@@ -104,10 +145,10 @@ class BotService:
         pending["missing_fields"] = missing
 
         if missing:
-            self.sessions.set_pending(phone, pending)
+            self.session.save(pending)
             return self.responses.ask_missing(pending)
 
-        self.sessions.clear(phone)
+        self.session.clear()
         completed = ParsedCommand(
             intent=pending["intent"],
             symbol=pending.get("symbol"),
@@ -125,15 +166,14 @@ class BotService:
         normalized = (text or "").strip().lower()
         if re.fullmatch(r"\d+", normalized):
             return int(normalized)
-        parsed = self.nlp.parse(f"buy {normalized} shares")
-        return parsed.quantity
+        return self.nlp.extract_quantity(normalize_text(f"buy {normalized} shares"))
 
     def _handle_confirmation(self, phone: str, pending: Optional[Dict]) -> str:
         if not pending:
             return "There is nothing waiting for confirmation. Type HELP to see what I can do."
         if not pending.get("awaiting_confirmation"):
             return self.responses.ask_missing(pending)
-        self.sessions.clear(phone)
+        self.session.clear()
         result = self.trading.place_order(
             phone=phone,
             symbol=pending["symbol"],
@@ -145,7 +185,7 @@ class BotService:
     def _handle_parsed(self, phone: str, parsed: ParsedCommand) -> str:
         if parsed.missing_fields:
             pending = parsed.to_dict()
-            self.sessions.set_pending(phone, pending)
+            self.session.save(pending)
             return self.responses.ask_missing(pending)
 
         if parsed.intent == BUY_STOCK:
@@ -180,8 +220,7 @@ class BotService:
             return preview.get("message", "The order could not be placed.")
 
         if self.settings.require_trade_confirmation:
-            self.sessions.set_pending(
-                phone,
+            self.session.save(
                 {
                     "intent": parsed.intent,
                     "symbol": parsed.symbol,

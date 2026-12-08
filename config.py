@@ -21,6 +21,7 @@ class Settings:
     environment: str = os.getenv("APP_ENV", "development")
     port: int = int(os.getenv("PORT", "5050"))
     flask_debug: bool = _bool("FLASK_DEBUG", False)
+    enable_demo_api: bool = _bool("ENABLE_DEMO_API", False)
 
     db_driver: str = os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server")
     db_server: str = os.getenv("DB_SERVER", "localhost")
@@ -35,6 +36,7 @@ class Settings:
     twilio_account_sid: str = os.getenv("TWILIO_ACCOUNT_SID", "")
     twilio_auth_token: str = os.getenv("TWILIO_AUTH_TOKEN", "")
     twilio_validate_requests: bool = _bool("TWILIO_VALIDATE_REQUESTS", False)
+    twilio_webhook_url: str = os.getenv("TWILIO_WEBHOOK_URL", "")
 
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")

@@ -66,7 +66,7 @@ The Python service uses parameterized SQL queries and transactions. Buy/sell ope
 ## Reliability features
 
 - Twilio retry idempotency with `ProcessedMessages`
-- request-signature validation available through `.env`
+- mandatory request signatures on the public webhook listener
 - audit logs for parsed intent/entity debugging
 - confirmation flow to reduce accidental trades
 - local API endpoints for backup demo/testing without WhatsApp
@@ -83,8 +83,8 @@ The Python service uses parameterized SQL queries and transactions. Buy/sell ope
 
 ## Known limitations
 
-- The in-memory session store is suitable for a prototype/demo. Production should use Redis or a database table.
-- Local `/api/*` routes are provided for judge/demo testing. A production deployment should protect, restrict, or remove these helper endpoints.
+- SQL Server stores pending sessions and completed replies across webhook workers.
+- The local `/api/*` routes require an explicit loopback-only demo launch. The signed webhook listener serves a separate route set.
 - Voice transcription requires an OpenAI API key.
 - The demo executes orders immediately. A production system would submit to the real ZMX/C-Trade trading engine and await execution status.
 - The seeded schema is a challenge/demo schema. If a provided MSSQL schema differs, only `services/trading_service.py` should need adaptation.

@@ -108,4 +108,4 @@ Expected: Bot previews a ZSUG buy order and asks for confirmation.
 
 ## Backup demo without WhatsApp
 
-Use `/api/message` to simulate WhatsApp messages if Twilio/ngrok fails.
+Use the opt-in loopback demo listener and its `/api/message` route if Twilio or ngrok fails. [Local setup](README.md#setup)

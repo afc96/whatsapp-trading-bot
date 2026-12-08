@@ -1,9 +1,12 @@
+from dataclasses import replace
+
 from app import create_app
+from config import settings
 from models.db import DatabaseError
 
 
 def test_order_endpoint_rejects_invalid_quantity_before_database_call():
-    app = create_app()
+    app = create_app(replace(settings, environment="development", enable_demo_api=True))
     client = app.test_client()
 
     response = client.post(

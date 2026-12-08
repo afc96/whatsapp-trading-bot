@@ -16,6 +16,7 @@ USE Chatbot;
 GO
 
 IF OBJECT_ID('dbo.NlpAuditLog', 'U') IS NOT NULL DROP TABLE dbo.NlpAuditLog;
+IF OBJECT_ID('dbo.BotSessions', 'U') IS NOT NULL DROP TABLE dbo.BotSessions;
 IF OBJECT_ID('dbo.ProcessedMessages', 'U') IS NOT NULL DROP TABLE dbo.ProcessedMessages;
 IF OBJECT_ID('dbo.Orders', 'U') IS NOT NULL DROP TABLE dbo.Orders;
 IF OBJECT_ID('dbo.Portfolio', 'U') IS NOT NULL DROP TABLE dbo.Portfolio;
@@ -118,6 +119,14 @@ CREATE TABLE dbo.ProcessedMessages (
     phone_number  NVARCHAR(30) NOT NULL,
     response_text NVARCHAR(MAX) NOT NULL,
     processed_at  DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME()
+);
+GO
+
+CREATE TABLE dbo.BotSessions (
+    phone_number NVARCHAR(30) NOT NULL PRIMARY KEY,
+    pending_id   UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID(),
+    pending_json NVARCHAR(MAX) NOT NULL,
+    expires_at   DATETIME2 NOT NULL
 );
 GO
 

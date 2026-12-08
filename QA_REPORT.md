@@ -1,6 +1,19 @@
 # QA Report
 
-Last verified: 2026-05-18
+## Security and concurrency update
+
+On 8 December 2026, `python -m pytest -q -p no:cacheprovider` passed 49 tests with `MSSQL_TEST_SERVER` set to a disposable SQL Server instance. The run included 37 non-database tests and 12 SQL Server integration tests.
+
+- Flask tests verified public route isolation, signed webhook handling, and rejection of invalid order quantities.
+- Media tests verified destination restrictions, credential handling across redirects, and the streamed size limit. A separate mocked upload exercised the pinned OpenAI SDK.
+- SQL Server tests verified duplicate webhook delivery, concurrent confirmations, buy and sell balance checks, receipt-write rollback, and preservation of existing data across the additive migration.
+- Python sources compiled. The GitHub Actions workflow passed YAML and shell syntax checks. The SQL Server readiness command was checked against the test image.
+
+Live WhatsApp delivery, Twilio media retrieval, OpenAI transcription, and public ingress still require deployment verification. See the [test commands](README.md#tests) for local checks.
+
+## Original challenge submission
+
+The following results cover the 18 May 2026 submission release.
 
 Repository: `https://github.com/afc96/whatsapp-trading-bot`
 Release: `https://github.com/afc96/whatsapp-trading-bot/releases/tag/submission-v1`

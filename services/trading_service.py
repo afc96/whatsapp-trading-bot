@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import Dict, List, Optional
 
@@ -13,9 +14,22 @@ def _as_float(value) -> float:
 
 
 class TradingService:
-    def __init__(self, db: Database, settings):
+    def __init__(self, db: Database, settings, cursor=None):
         self.db = db
         self.settings = settings
+        self._transaction_cursor = cursor
+
+    @contextmanager
+    def _cursor(self):
+        if self._transaction_cursor is not None:
+            yield self._transaction_cursor
+        else:
+            with self.db.connection() as conn:
+                yield conn.cursor()
+
+    def _commit(self, cursor):
+        if self._transaction_cursor is None:
+            cursor.connection.commit()
 
     @staticmethod
     def normalize_phone(phone: str) -> str:
@@ -38,15 +52,27 @@ class TradingService:
     def _get_or_create_user(self, cursor, phone: str) -> Optional[Dict]:
         phone = self.normalize_phone(phone)
         cursor.execute(
-            "SELECT user_id, phone_number, full_name FROM dbo.Users WHERE phone_number = ? AND is_active = 1",
+            "SELECT user_id, phone_number, full_name, is_active FROM dbo.Users WHERE phone_number = ?",
             phone,
         )
         row = cursor.fetchone()
         if row:
-            return self._row_to_dict(cursor, row)
+            return self._row_to_dict(cursor, row) if row[3] else None
 
         if not self.settings.auto_create_demo_users:
             return None
+
+        # Serialize first-time provisioning for the same unique phone number.
+        cursor.execute(
+            """
+            SELECT user_id, phone_number, full_name, is_active
+            FROM dbo.Users WITH (UPDLOCK, HOLDLOCK) WHERE phone_number = ?
+            """,
+            phone,
+        )
+        row = cursor.fetchone()
+        if row:
+            return self._row_to_dict(cursor, row) if row[3] else None
 
         cursor.execute(
             "INSERT INTO dbo.Users (phone_number, full_name) OUTPUT INSERTED.user_id VALUES (?, ?)",
@@ -99,44 +125,6 @@ class TradingService:
         )
         return self._row_to_dict(cursor, cursor.fetchone())
 
-    def get_processed_response(self, message_sid: Optional[str]) -> Optional[str]:
-        if not message_sid:
-            return None
-        try:
-            with self.db.connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT response_text FROM dbo.ProcessedMessages WHERE message_sid = ?",
-                    message_sid,
-                )
-                row = cursor.fetchone()
-                return row[0] if row else None
-        except Exception:
-            return None
-
-    def save_processed_response(
-        self, message_sid: Optional[str], phone: str, response_text: str
-    ) -> None:
-        if not message_sid:
-            return
-        try:
-            with self.db.connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    IF NOT EXISTS (SELECT 1 FROM dbo.ProcessedMessages WHERE message_sid = ?)
-                    INSERT INTO dbo.ProcessedMessages (message_sid, phone_number, response_text)
-                    VALUES (?, ?, ?)
-                    """,
-                    message_sid,
-                    message_sid,
-                    self.normalize_phone(phone),
-                    response_text,
-                )
-                conn.commit()
-        except Exception:
-            pass
-
     def audit(self, phone: str, text: str, parsed: Dict, response_text: str) -> None:
         try:
             with self.db.connection() as conn:
@@ -161,8 +149,7 @@ class TradingService:
             pass
 
     def list_prices(self) -> List[Dict]:
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             cursor.execute(
                 """
                 SELECT i.symbol, i.name, i.currency, p.bid_price, p.ask_price, p.last_price,
@@ -181,8 +168,7 @@ class TradingService:
             return self._rows_to_dicts(cursor, cursor.fetchall())
 
     def get_price(self, symbol: str) -> Optional[Dict]:
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             instrument = self._get_instrument(cursor, symbol)
             if not instrument:
                 return None
@@ -193,8 +179,7 @@ class TradingService:
 
     def get_balance(self, phone: str) -> Optional[Dict]:
         phone = self.normalize_phone(phone)
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             user = self._get_or_create_user(cursor, phone)
             if not user:
                 return None
@@ -207,13 +192,12 @@ class TradingService:
                 user["user_id"],
             )
             row = cursor.fetchone()
-            conn.commit()
+            self._commit(cursor)
             return self._row_to_dict(cursor, row)
 
     def get_portfolio(self, phone: str) -> List[Dict]:
         phone = self.normalize_phone(phone)
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             user = self._get_or_create_user(cursor, phone)
             if not user:
                 return []
@@ -240,7 +224,7 @@ class TradingService:
                 user["user_id"],
             )
             rows = cursor.fetchall()
-            conn.commit()
+            self._commit(cursor)
             return self._rows_to_dicts(cursor, rows)
 
     def get_order_history(
@@ -260,8 +244,7 @@ class TradingService:
         elif date_range == "last_month":
             date_clause = "AND o.placed_at >= DATEADD(day, -62, SYSUTCDATETIME()) AND o.placed_at < DATEADD(day, -31, SYSUTCDATETIME())"
 
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             user = self._get_or_create_user(cursor, phone)
             if not user:
                 return []
@@ -277,7 +260,7 @@ class TradingService:
                 user["user_id"],
             )
             rows = cursor.fetchall()
-            conn.commit()
+            self._commit(cursor)
             return self._rows_to_dicts(cursor, rows)
 
     def preview_order(
@@ -288,8 +271,7 @@ class TradingService:
         if quantity <= 0:
             return {"ok": False, "message": "Quantity must be greater than zero."}
 
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
+        with self._cursor() as cursor:
             user = self._get_or_create_user(cursor, phone)
             if not user:
                 return {
@@ -342,7 +324,7 @@ class TradingService:
             else:
                 return {"ok": False, "message": "Order type must be BUY or SELL."}
 
-            conn.commit()
+            self._commit(cursor)
             return {
                 "ok": True,
                 "order_type": order_type,
@@ -355,165 +337,163 @@ class TradingService:
     def place_order(
         self, phone: str, symbol: str, order_type: str, quantity: int
     ) -> Dict:
+        with self._cursor() as cursor:
+            result = self._place_order(cursor, phone, symbol, order_type, quantity)
+            if result.get("ok"):
+                self._commit(cursor)
+            return result
+
+    def _place_order(self, cursor, phone, symbol, order_type, quantity) -> Dict:
         phone = self.normalize_phone(phone)
         order_type = order_type.upper()
         quantity = int(quantity or 0)
         if quantity <= 0:
             return {"ok": False, "message": "Quantity must be greater than zero."}
 
-        with self.db.connection() as conn:
-            cursor = conn.cursor()
-            try:
-                # Balance, holdings, and order insertion are committed together so
-                # a failed order cannot leave the demo account half-updated.
-                user = self._get_or_create_user(cursor, phone)
-                if not user:
-                    return {
-                        "ok": False,
-                        "message": "User not found. Please register first.",
-                    }
-                instrument = self._get_instrument(cursor, symbol)
-                if not instrument:
-                    return {"ok": False, "message": f"Instrument not found: {symbol}"}
-                price = self._latest_price(cursor, instrument["instrument_id"])
-                if not price:
-                    return {
-                        "ok": False,
-                        "message": f"No market price is available for {instrument['symbol']}.",
-                    }
+        user = self._get_or_create_user(cursor, phone)
+        if not user:
+            return {
+                "ok": False,
+                "message": "User not found. Please register first.",
+            }
+        instrument = self._get_instrument(cursor, symbol)
+        if not instrument:
+            return {"ok": False, "message": f"Instrument not found: {symbol}"}
+        price = self._latest_price(cursor, instrument["instrument_id"])
+        if not price:
+            return {
+                "ok": False,
+                "message": f"No market price is available for {instrument['symbol']}.",
+            }
 
-                execution_price = (
-                    price["ask_price"] if order_type == "BUY" else price["bid_price"]
+        execution_price = (
+            price["ask_price"] if order_type == "BUY" else price["bid_price"]
+        )
+        gross_value = Decimal(str(execution_price)) * Decimal(quantity)
+
+        cursor.execute(
+            "SELECT account_id, cash_balance, currency FROM dbo.Accounts WITH (UPDLOCK, HOLDLOCK) WHERE user_id = ?",
+            user["user_id"],
+        )
+        account = self._row_to_dict(cursor, cursor.fetchone())
+        if not account:
+            return {"ok": False, "message": "Account balance record not found."}
+
+        if order_type == "BUY":
+            if Decimal(str(account["cash_balance"])) < gross_value:
+                return {
+                    "ok": False,
+                    "message": f"Insufficient cash. You need {instrument['currency']} {_as_float(gross_value):,.2f}, but your balance is {instrument['currency']} {_as_float(account['cash_balance']):,.2f}.",
+                }
+            cursor.execute(
+                "UPDATE dbo.Accounts SET cash_balance = cash_balance - ?, updated_at = SYSUTCDATETIME() WHERE account_id = ?",
+                gross_value,
+                account["account_id"],
+            )
+            cursor.execute(
+                "SELECT quantity, total_invested FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
+                user["user_id"],
+                instrument["instrument_id"],
+            )
+            holding = self._row_to_dict(cursor, cursor.fetchone())
+            if holding:
+                new_qty = int(holding["quantity"]) + quantity
+                new_invested = (
+                    Decimal(str(holding["total_invested"])) + gross_value
                 )
-                gross_value = Decimal(str(execution_price)) * Decimal(quantity)
-
-                cursor.execute(
-                    "SELECT account_id, cash_balance, currency FROM dbo.Accounts WHERE user_id = ?",
-                    user["user_id"],
-                )
-                account = self._row_to_dict(cursor, cursor.fetchone())
-                if not account:
-                    return {"ok": False, "message": "Account balance record not found."}
-
-                if order_type == "BUY":
-                    if Decimal(str(account["cash_balance"])) < gross_value:
-                        return {
-                            "ok": False,
-                            "message": f"Insufficient cash. You need {instrument['currency']} {_as_float(gross_value):,.2f}, but your balance is {instrument['currency']} {_as_float(account['cash_balance']):,.2f}.",
-                        }
-                    cursor.execute(
-                        "UPDATE dbo.Accounts SET cash_balance = cash_balance - ?, updated_at = SYSUTCDATETIME() WHERE account_id = ?",
-                        gross_value,
-                        account["account_id"],
-                    )
-                    cursor.execute(
-                        "SELECT quantity, total_invested FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
-                        user["user_id"],
-                        instrument["instrument_id"],
-                    )
-                    holding = self._row_to_dict(cursor, cursor.fetchone())
-                    if holding:
-                        new_qty = int(holding["quantity"]) + quantity
-                        new_invested = (
-                            Decimal(str(holding["total_invested"])) + gross_value
-                        )
-                        new_avg = new_invested / Decimal(new_qty)
-                        cursor.execute(
-                            """
-                            UPDATE dbo.Portfolio
-                            SET quantity = ?, total_invested = ?, avg_cost = ?, updated_at = SYSUTCDATETIME()
-                            WHERE user_id = ? AND instrument_id = ?
-                            """,
-                            new_qty,
-                            new_invested,
-                            new_avg,
-                            user["user_id"],
-                            instrument["instrument_id"],
-                        )
-                    else:
-                        cursor.execute(
-                            """
-                            INSERT INTO dbo.Portfolio (user_id, instrument_id, quantity, avg_cost, total_invested)
-                            VALUES (?, ?, ?, ?, ?)
-                            """,
-                            user["user_id"],
-                            instrument["instrument_id"],
-                            quantity,
-                            execution_price,
-                            gross_value,
-                        )
-                elif order_type == "SELL":
-                    cursor.execute(
-                        "SELECT quantity, avg_cost, total_invested FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
-                        user["user_id"],
-                        instrument["instrument_id"],
-                    )
-                    holding = self._row_to_dict(cursor, cursor.fetchone())
-                    held = int(holding["quantity"]) if holding else 0
-                    if held < quantity:
-                        return {
-                            "ok": False,
-                            "message": f"Insufficient holdings. You hold {held} {instrument['symbol']} shares.",
-                        }
-                    remaining_qty = held - quantity
-                    if remaining_qty == 0:
-                        cursor.execute(
-                            "DELETE FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
-                            user["user_id"],
-                            instrument["instrument_id"],
-                        )
-                    else:
-                        avg_cost = Decimal(str(holding["avg_cost"]))
-                        cursor.execute(
-                            """
-                            UPDATE dbo.Portfolio
-                            SET quantity = ?, total_invested = ?, updated_at = SYSUTCDATETIME()
-                            WHERE user_id = ? AND instrument_id = ?
-                            """,
-                            remaining_qty,
-                            avg_cost * Decimal(remaining_qty),
-                            user["user_id"],
-                            instrument["instrument_id"],
-                        )
-                    cursor.execute(
-                        "UPDATE dbo.Accounts SET cash_balance = cash_balance + ?, updated_at = SYSUTCDATETIME() WHERE account_id = ?",
-                        gross_value,
-                        account["account_id"],
-                    )
-                else:
-                    return {"ok": False, "message": "Order type must be BUY or SELL."}
-
+                new_avg = new_invested / Decimal(new_qty)
                 cursor.execute(
                     """
-                    INSERT INTO dbo.Orders
-                    (user_id, instrument_id, order_type, quantity, limit_price, executed_price, status, notes, executed_at)
-                    OUTPUT INSERTED.order_id
-                    VALUES (?, ?, ?, ?, NULL, ?, 'EXECUTED', ?, SYSUTCDATETIME())
+                    UPDATE dbo.Portfolio
+                    SET quantity = ?, total_invested = ?, avg_cost = ?, updated_at = SYSUTCDATETIME()
+                    WHERE user_id = ? AND instrument_id = ?
+                    """,
+                    new_qty,
+                    new_invested,
+                    new_avg,
+                    user["user_id"],
+                    instrument["instrument_id"],
+                )
+            else:
+                cursor.execute(
+                    """
+                    INSERT INTO dbo.Portfolio (user_id, instrument_id, quantity, avg_cost, total_invested)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     user["user_id"],
                     instrument["instrument_id"],
-                    order_type,
                     quantity,
                     execution_price,
-                    "Executed by WhatsApp NLP chatbot demo",
+                    gross_value,
                 )
-                order_id = cursor.fetchone()[0]
-                cursor.execute(
-                    "SELECT cash_balance FROM dbo.Accounts WHERE account_id = ?",
-                    account["account_id"],
-                )
-                new_balance = cursor.fetchone()[0]
-                conn.commit()
+        elif order_type == "SELL":
+            cursor.execute(
+                "SELECT quantity, avg_cost, total_invested FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
+                user["user_id"],
+                instrument["instrument_id"],
+            )
+            holding = self._row_to_dict(cursor, cursor.fetchone())
+            held = int(holding["quantity"]) if holding else 0
+            if held < quantity:
                 return {
-                    "ok": True,
-                    "order_id": order_id,
-                    "order_type": order_type,
-                    "symbol": instrument["symbol"],
-                    "quantity": quantity,
-                    "executed_price": execution_price,
-                    "currency": instrument["currency"],
-                    "new_cash_balance": new_balance,
+                    "ok": False,
+                    "message": f"Insufficient holdings. You hold {held} {instrument['symbol']} shares.",
                 }
-            except Exception:
-                conn.rollback()
-                raise
+            remaining_qty = held - quantity
+            if remaining_qty == 0:
+                cursor.execute(
+                    "DELETE FROM dbo.Portfolio WHERE user_id = ? AND instrument_id = ?",
+                    user["user_id"],
+                    instrument["instrument_id"],
+                )
+            else:
+                avg_cost = Decimal(str(holding["avg_cost"]))
+                cursor.execute(
+                    """
+                    UPDATE dbo.Portfolio
+                    SET quantity = ?, total_invested = ?, updated_at = SYSUTCDATETIME()
+                    WHERE user_id = ? AND instrument_id = ?
+                    """,
+                    remaining_qty,
+                    avg_cost * Decimal(remaining_qty),
+                    user["user_id"],
+                    instrument["instrument_id"],
+                )
+            cursor.execute(
+                "UPDATE dbo.Accounts SET cash_balance = cash_balance + ?, updated_at = SYSUTCDATETIME() WHERE account_id = ?",
+                gross_value,
+                account["account_id"],
+            )
+        else:
+            return {"ok": False, "message": "Order type must be BUY or SELL."}
+
+        cursor.execute(
+            """
+            INSERT INTO dbo.Orders
+            (user_id, instrument_id, order_type, quantity, limit_price, executed_price, status, notes, executed_at)
+            OUTPUT INSERTED.order_id
+            VALUES (?, ?, ?, ?, NULL, ?, 'EXECUTED', ?, SYSUTCDATETIME())
+            """,
+            user["user_id"],
+            instrument["instrument_id"],
+            order_type,
+            quantity,
+            execution_price,
+            "Executed by WhatsApp NLP chatbot demo",
+        )
+        order_id = cursor.fetchone()[0]
+        cursor.execute(
+            "SELECT cash_balance FROM dbo.Accounts WHERE account_id = ?",
+            account["account_id"],
+        )
+        new_balance = cursor.fetchone()[0]
+        return {
+            "ok": True,
+            "order_id": order_id,
+            "order_type": order_type,
+            "symbol": instrument["symbol"],
+            "quantity": quantity,
+            "executed_price": execution_price,
+            "currency": instrument["currency"],
+            "new_cash_balance": new_balance,
+        }

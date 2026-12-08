@@ -23,13 +23,11 @@ class TwilioService:
         return str(response)
 
     def validate_request(self, request: Request) -> bool:
-        if not self.settings.twilio_validate_requests:
-            return True
-        if not self.settings.twilio_auth_token:
+        if not self.settings.twilio_validate_requests or request.query_string:
             return False
         validator = RequestValidator(self.settings.twilio_auth_token)
         signature = request.headers.get("X-Twilio-Signature", "")
-        return validator.validate(request.url, request.form, signature)
+        return validator.validate(self.settings.twilio_webhook_url, request.form, signature)
 
     @staticmethod
     def first_media(request: Request) -> tuple[Optional[str], Optional[str]]:

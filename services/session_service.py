@@ -1,40 +1,57 @@
-from datetime import datetime, timedelta, timezone
-from threading import RLock
-from typing import Any, Dict, Optional
+import json
 
 
-class InMemorySessionStore:
-    """Small per-process session store for demo confirmations and clarifications.
+class SqlSession:
+    """One conversation, held by the caller's SQL transaction."""
 
-    For production, replace this with Redis or a database-backed store. Keeping it
-    isolated behind this class makes that swap straightforward.
-    """
+    def __init__(self, cursor, phone, ttl_seconds):
+        self.cursor = cursor
+        self.phone = phone
+        self.ttl_seconds = ttl_seconds
+        self.pending_id = None
 
-    def __init__(self, ttl_seconds: int = 600):
-        self.ttl = timedelta(seconds=ttl_seconds)
-        self._lock = RLock()
-        self._sessions: Dict[str, Dict[str, Any]] = {}
+    def load(self):
+        # The phone key remains locked until commit, even before the first prompt.
+        row = self.cursor.execute(
+            """
+            SELECT pending_id, pending_json,
+                   CASE WHEN expires_at > SYSUTCDATETIME() THEN 1 ELSE 0 END
+            FROM dbo.BotSessions WITH (UPDLOCK, HOLDLOCK) WHERE phone_number = ?
+            """,
+            self.phone,
+        ).fetchone()
+        if row is None:
+            return None
+        self.pending_id = row[0]
+        if not row[2]:
+            self.clear()
+            return None
+        return json.loads(row[1])
 
-    def _now(self) -> datetime:
-        return datetime.now(timezone.utc)
+    def save(self, pending):
+        data = json.dumps(pending)
+        if self.pending_id is None:
+            self.cursor.execute(
+                """
+                INSERT INTO dbo.BotSessions (phone_number, pending_json, expires_at)
+                VALUES (?, ?, DATEADD(second, ?, SYSUTCDATETIME()))
+                """,
+                self.phone, data, self.ttl_seconds,
+            )
+        else:
+            self.cursor.execute(
+                """
+                UPDATE dbo.BotSessions
+                SET pending_json = ?, expires_at = DATEADD(second, ?, SYSUTCDATETIME())
+                WHERE phone_number = ? AND pending_id = ?
+                """,
+                data, self.ttl_seconds, self.phone, self.pending_id,
+            )
 
-    def get_pending(self, phone: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            session = self._sessions.get(phone)
-            if not session:
-                return None
-            if session["expires_at"] <= self._now():
-                self._sessions.pop(phone, None)
-                return None
-            return dict(session["pending"])
-
-    def set_pending(self, phone: str, pending: Dict[str, Any]) -> None:
-        with self._lock:
-            self._sessions[phone] = {
-                "pending": dict(pending),
-                "expires_at": self._now() + self.ttl,
-            }
-
-    def clear(self, phone: str) -> None:
-        with self._lock:
-            self._sessions.pop(phone, None)
+    def clear(self):
+        if self.pending_id is not None:
+            self.cursor.execute(
+                "DELETE FROM dbo.BotSessions WHERE phone_number = ? AND pending_id = ?",
+                self.phone, self.pending_id,
+            )
+            self.pending_id = None
