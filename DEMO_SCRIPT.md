@@ -1,111 +1,41 @@
-# Demo Script
+# Review a simulated order
 
-Use seeded phone number `+263771000001`.
+A customer types `Buy Econet`, supplies the missing quantity, then changes their mind. What should happen to their balance? This walkthrough uses the seeded database and local text endpoint. It needs no Twilio or OpenAI credentials.
 
-## 1. Greeting/help
+## Try a cancellation
 
-Message:
+Follow the [local setup](README.md#setup) with a disposable database and default confirmation settings. Pick the first synthetic phone identifier in the [Users seed](database/seed_data.sql). Keep it in the local simulator. In a second terminal, run the following Bash commands and paste that identifier at the prompt.
 
-`Hi`
+```bash
+read -r -p "Seeded demo identifier: " DEMO_PHONE
+send_demo_message() {
+  curl -sS --fail http://127.0.0.1:5050/api/message \
+    -H 'Content-Type: application/json' \
+    -d "{\"phone\":\"${DEMO_PHONE:?}\",\"text\":\"$1\"}"
+  printf '\n'
+}
+send_demo_message 'How much money do I have?'
+send_demo_message 'Buy Econet'
+send_demo_message '100'
+send_demo_message 'NO'
+send_demo_message 'How much money do I have?'
+```
 
-Expected: Bot lists examples and supported actions.
+Use the fixed example messages above. The bot should ask for a quantity, show the proposed order and acknowledge cancellation. Compare the first and last balances. They should be identical.
 
-## 2. Price check
+## Confirm an order
 
-Message:
+```bash
+send_demo_message 'Buy 100 Econet shares'
+send_demo_message 'YES'
+send_demo_message 'Show my last five transactions'
+send_demo_message 'Show my portfolio'
+```
 
-`How much is CBZ trading at?`
+With enough demo cash, the order should appear once in the recent transactions and the holding should increase by 100 shares. Prices come from the seed data. No exchange receives an order.
 
-Expected: Bot returns CBZ last price, bid/ask, and change percentage.
+## Review a retry
 
-## 3. Portfolio
+Typing `YES` twice produces two messages. A webhook retry can deliver the *same* message twice. The [concurrent delivery test](tests/test_sql_server.py#L130-L145) sends the same identifier to two workers and again after a restart. Check the identical replies and the final ledger count. The [rollback test](tests/test_sql_server.py#L201-L218) covers an interrupted receipt write.
 
-Message:
-
-`Show my portfolio`
-
-Expected: Bot returns holdings in ECO, DLTA, CBZ and total portfolio value.
-
-## 4. Account balance
-
-Message:
-
-`How much money do I have?`
-
-Expected: Bot returns available cash balance.
-
-## 5. Buy order with confirmation
-
-Message:
-
-`Buy 100 Econet shares`
-
-Expected: Bot previews the order and asks for `YES` or `NO`.
-
-Then send:
-
-`YES`
-
-Expected: Bot places/executes the order, returns order ID and new balance.
-
-## 6. Sell validation
-
-Message:
-
-`Sell my 30 Delta shares`
-
-Expected: Bot previews sell order and asks for confirmation.
-
-Send:
-
-`YES`
-
-Expected: Bot executes the sell and updates balance/holdings.
-
-## 7. Transaction history
-
-Message:
-
-`Show my last five transactions`
-
-Expected: Bot returns a readable list of recent orders.
-
-## 8. Partial command clarification
-
-Message:
-
-`Buy Econet`
-
-Expected: Bot asks for quantity.
-
-Reply:
-
-`100`
-
-Expected: Bot completes the command and asks for confirmation.
-
-## 9. Voice note
-
-Send a WhatsApp voice note saying:
-
-`How much money do I have?`
-
-Expected: Bot replies with `I heard: ...` and then returns account balance.
-
-## 10. Starter compatibility check
-
-Message:
-
-`show me the price of ZANACO`
-
-Expected: Bot returns the seeded ZANACO price.
-
-Message:
-
-`I want to buy 200 shares of ZSUG`
-
-Expected: Bot previews a ZSUG buy order and asks for confirmation.
-
-## Backup demo without WhatsApp
-
-Use the opt-in loopback demo listener and its `/api/message` route if Twilio or ngrok fails. [Local setup](README.md#setup)
+See [verification results](QA_REPORT.md) for the database requirements and remaining live-service checks.

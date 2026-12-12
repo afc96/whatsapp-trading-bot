@@ -1,6 +1,6 @@
-# ZMX / C-Trade WhatsApp NLP Trading Bot
+# WhatsApp trading simulator
 
-A WhatsApp chatbot for simulated stock trades, portfolio queries, and price lookups, built for Innovation Hub Challenge No. 2. It uses Flask, Twilio, and SQL Server.
+A WhatsApp chatbot for simulated stock trades, portfolio queries, and price lookups, built for Innovation Hub Challenge No. 2 using seeded ZMX and C-Trade examples. It uses Flask, Twilio, and SQL Server.
 
 ## What happens when a confirmation arrives twice?
 
@@ -10,15 +10,11 @@ Two workers receive the same confirmation for a simulated order. The customer sh
 
 Try the loopback demo to exercise the bot locally, or configure Twilio to test the signed WhatsApp webhook. Trades update the simulated SQL ledger.
 
-## Challenge alignment
+## Review in a minute
 
-The submitted solution targets the PDF judging criteria directly:
-
-- **NLP accuracy:** supports varied phrasing, abbreviations, company aliases, spelling tolerance, partial commands, and number words.
-- **Feature completeness:** implements all six core features: buy, sell, portfolio, transaction history, stock price, and account balance.
-- **Database integration:** performs MSSQL reads/writes with parameterized queries, transactions, idempotency, and audit logs.
-- **User experience:** returns short WhatsApp-friendly responses with confirmations and clarification prompts.
-- **Code quality:** uses small Flask routes, service-layer modules, tests, setup scripts, and reproducible documentation.
+1. Follow a [cancelled order](DEMO_SCRIPT.md#try-a-cancellation) and compare the balance before and after.
+2. Read the [receipt and transaction logic](services/bot_service.py#L32-L88) to see how a retry reuses the first reply.
+3. Check the [test evidence](QA_REPORT.md) for concurrency, rollback and the limits of the demo.
 
 ## Core features
 
@@ -47,7 +43,7 @@ The submitted solution targets the PDF judging criteria directly:
 - `database/` — SQL Server schema, demo seed data, and upgrade migrations
 - `tests/` — NLP, Flask, media policy, and SQL Server concurrency tests
 
-## Reviewer proof pack
+## Project documentation
 
 - [Architecture and trade safety](APPROACH.md)
 - [Demo walkthrough](DEMO_SCRIPT.md)
@@ -58,7 +54,7 @@ The original challenge build is available as [submission-v1](https://github.com/
 
 ## Setup
 
-1. Create a virtual environment and install dependencies.
+1. Use Python 3.13, as in CI. The commands below assume a Bash shell. Create a virtual environment and install dependencies.
 
 ```bash
 python -m venv venv
@@ -83,7 +79,7 @@ For local use, start Docker, activate the virtual environment and install Micros
 ./scripts/init_local_db.sh --reset-demo
 ```
 
-For a fresh disposable challenge instance, configure its connection in `.env` and run these scripts in order:
+The reset helper already runs the following files. If setting up a separate disposable instance manually, run them once in this order.
 
 ```text
 database/schema.sql
@@ -212,10 +208,8 @@ MSSQL_TEST_SERVER=127.0.0.1,11433 python -m pytest -q -m sql_server
 
 Choose a synthetic `phone_number` from the Users section of [the seed script](database/seed_data.sql). Use that value only with the local simulator. The two fixtures cover the ZMX examples and the original starter symbols respectively.
 
-## Submission hygiene
-
-Do not commit `.env`, `venv/`, `__pycache__/`, `.pytest_cache/`, logs, screenshots, or local database artifacts. The included `.gitignore` is set up for this.
-
 ## Before committing
+
+Keep credentials, message logs and database snapshots private. See the [security notes](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
 
 Stage the files you intend to commit and run `python3 tools/check_index.py` from the repository root. The check reads the Git index and flags local environment files, cookie jars, logs, uploads and common literal mail password settings. CI runs the same check on checkout. Review the staged diff separately for sensitive content in other formats and use a dedicated secret scanner for history.
