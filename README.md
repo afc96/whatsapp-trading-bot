@@ -2,7 +2,11 @@
 
 A WhatsApp chatbot for simulated stock trades, portfolio queries, and price lookups, built for Innovation Hub Challenge No. 2. It uses Flask, Twilio, and SQL Server.
 
-**Submitted by:** Anesuishe F, Chinhoyi
+## What happens when a confirmation arrives twice?
+
+Two workers receive the same confirmation for a simulated order. The customer should receive one consistent receipt and the ledger should record one trade. The [SQL Server integration test](tests/test_sql_server.py#L130-L145) sends the confirmations concurrently, then replays the message after restarting the app and checks the final balance and trade count.
+
+[Demo walkthrough](DEMO_SCRIPT.md) · [Test runs](https://github.com/afc96/whatsapp-trading-bot/actions/workflows/tests.yml) · [Design decisions](APPROACH.md)
 
 Try the loopback demo to exercise the bot locally, or configure Twilio to test the signed WhatsApp webhook. Trades update the simulated SQL ledger.
 
@@ -65,18 +69,18 @@ pip install -r requirements.txt
 2. Configure environment variables.
 
 ```bash
-cp .env.example .env
+test -f .env || (umask 077 && cp .env.example .env)
 ```
 
-Edit `.env` with your MSSQL, Twilio, and optional OpenAI credentials.
+For a new local container, leave `DB_PASSWORD` blank. The start script generates a unique password and saves it in the ignored `.env` with owner-only permissions. An exported `DB_PASSWORD` takes precedence. Existing databases require their current credentials. Configure Twilio and OpenAI only for the features that need them.
 
 3. Create and seed a fresh demo database. The schema script drops and recreates tables in `Chatbot`. For an existing database, follow the upgrade steps below.
 
-If you are using a local Docker SQL Server, first open Docker Desktop, then run:
+For local use, start Docker, activate the virtual environment and install Microsoft sqlcmd and ODBC Driver 18. The helper binds SQL Server to 127.0.0.1. If you used the earlier shared password, change it in SQL Server and update your local configuration. Back up any data before replacing an older container with a broad port binding. The start script refuses to restart such containers.
 
 ```bash
 ./scripts/start_local_mssql.sh
-./scripts/init_local_db.sh
+./scripts/init_local_db.sh --reset-demo
 ```
 
 For a fresh disposable challenge instance, configure its connection in `.env` and run these scripts in order:
@@ -137,21 +141,21 @@ curl -X POST http://localhost:5050/api/nlp \
   -d '{"text":"Buy 100 Econet shares"}'
 ```
 
-Simulate a WhatsApp text message without Twilio:
+Simulate a WhatsApp text message without Twilio. Set `DEMO_PHONE` to one of the [seeded demo identifiers](#local-demo-identities) first.
 
 ```bash
 curl -X POST http://localhost:5050/api/message \
   -H "Content-Type: application/json" \
-  -d '{"phone":"+263771000001","text":"Price of CBZ"}'
+  -d "{\"phone\":\"${DEMO_PHONE:?Set DEMO_PHONE first}\",\"text\":\"Price of CBZ\"}"
 ```
 
 Useful endpoints:
 
 - `GET /api/prices`
 - `GET /api/prices/CBZ`
-- `GET /api/portfolio/+263771000001`
-- `GET /api/balance/+263771000001`
-- `GET /api/orders/+263771000001?limit=10`
+- `GET /api/portfolio/{demo_phone}`
+- `GET /api/balance/{demo_phone}`
+- `GET /api/orders/{demo_phone}?limit=10`
 - `POST /api/orders`
 
 ## WhatsApp examples
@@ -185,7 +189,7 @@ The rule-based NLP parser is the primary parser. Optional LLM fallback can be en
 
 ```text
 ENABLE_LLM_FALLBACK=true
-OPENAI_API_KEY=...
+# Set OPENAI_API_KEY in your local environment
 ```
 
 This is only used when the local parser cannot classify the message.
@@ -204,16 +208,9 @@ Run the SQL Server concurrency, rollback, and migration tests with ODBC Driver 1
 MSSQL_TEST_SERVER=127.0.0.1,11433 python -m pytest -q -m sql_server
 ```
 
-## Demo user
+## Local demo identities
 
-The seed data includes two ready-to-demo users:
-
-```text
-+263771000001
-+260971000001
-```
-
-`+263771000001` demonstrates the ZMX/C-Trade examples from the challenge PDF. `+260971000001` keeps compatibility with the original starter-repo examples such as ZANACO, ZSUG, and ZCCM.
+Choose a synthetic `phone_number` from the Users section of [the seed script](database/seed_data.sql). Use that value only with the local simulator. The two fixtures cover the ZMX examples and the original starter symbols respectively.
 
 ## Submission hygiene
 

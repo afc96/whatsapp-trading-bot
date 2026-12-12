@@ -1,16 +1,13 @@
 #!/usr/bin/env sh
 set -eu
-
 BASE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-
-if [ -f "$BASE_DIR/.env" ]; then
-  DB_PASSWORD="$(grep '^DB_PASSWORD=' "$BASE_DIR/.env" | tail -n 1 | cut -d '=' -f 2- || true)"
+if [ "${1:-}" != "--reset-demo" ]; then
+  echo "This replaces the local Chatbot tables. Use --reset-demo only for disposable data." >&2
+  exit 2
 fi
-
-SA_PASSWORD="${DB_PASSWORD:-Strong!Passw0rd2026}"
-
-sqlcmd -S localhost,1433 -U sa -P "$SA_PASSWORD" -C -i "$BASE_DIR/database/schema.sql"
-sqlcmd -S localhost,1433 -U sa -P "$SA_PASSWORD" -C -i "$BASE_DIR/database/seed_data.sql"
-sqlcmd -S localhost,1433 -U sa -P "$SA_PASSWORD" -C -i "$BASE_DIR/database/stored_procedures.sql"
-
+SQLCMDPASSWORD=$(python3 "$BASE_DIR/scripts/local_db.py" existing)
+export SQLCMDPASSWORD
+for sql in schema seed_data stored_procedures; do
+  sqlcmd -S 127.0.0.1,1433 -U sa -C -b -i "$BASE_DIR/database/$sql.sql"
+done
 echo "Local Chatbot database is ready."
